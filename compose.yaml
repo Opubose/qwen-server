@@ -1,0 +1,153 @@
+---
+services:
+  quantize:
+    build:
+      context: .
+      dockerfile: Containerfile
+      args:
+        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
+    image: localhost/qwen3.8-server:latest
+    container_name: qwen3.8-quantizer
+    profiles: ["quantize"]
+    env_file:
+      - .env
+    volumes:
+      - ${MODELS_PATH}:/models:z
+      - ./build_models.sh:/app/build_models.sh:ro,z
+    devices:
+      - nvidia.com/gpu=all
+    security_opt:
+      - label=disable
+    entrypoint: ["bash", "/app/build_models.sh"]
+
+  qwen3.8-q3-xxs:
+    build:
+      context: .
+      dockerfile: Containerfile
+      args:
+        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
+    image: localhost/qwen3.8-server:latest
+    container_name: qwen3.8-q3-xxs
+    profiles: ["q3-xxs"]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ${MODELS_PATH}:/models:z
+    devices:
+      - nvidia.com/gpu=all
+    security_opt:
+      - label=disable
+    command:
+      - "--model"
+      - "/models/Qwen3.8-27B-UD-IQ3_XXS.gguf"
+      - "--mmproj"
+      - "/models/mmproj-Qwen3.8-27B-Q8_0.gguf"
+      - "--no-mmproj-offload"
+      - "--device"
+      - "CUDA0"
+      - "--fit"
+      - "on"
+      - "--fit-target"
+      - "512"
+      - "--flash-attn"
+      - "on"
+      - "--threads"
+      - "16"
+      - "--threads-batch"
+      - "16"
+      - "--batch-size"
+      - "1024"
+      - "--ubatch-size"
+      - "64"
+      - "--ctx-size"
+      - "32768"
+      - "--cache-type-k"
+      - "q4_0"
+      - "--cache-type-v"
+      - "q4_0"
+      - "--spec-type"
+      - "draft-mtp"
+      - "--spec-draft-n-max"
+      - "2"
+      - "--spec-draft-type-k"
+      - "q4_0"
+      - "--spec-draft-type-v"
+      - "q4_0"
+      - "--jinja"
+      - "--reasoning"
+      - "auto"
+      - "--reasoning-budget"
+      - "-1"
+      - "--alias"
+      - "qwen3.8-27b"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+
+  qwen3.8-q3-l:
+    build:
+      context: .
+      dockerfile: Containerfile
+      args:
+        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
+    image: localhost/qwen3.8-server:latest
+    container_name: qwen3.8-q3-l
+    profiles: ["q3-l"]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ${MODELS_PATH}:/models:z
+    devices:
+      - nvidia.com/gpu=all
+    security_opt:
+      - label=disable
+    command:
+      - "--model"
+      - "/models/Qwen3.8-27B-Q3_K_L.gguf"
+      - "--mmproj"
+      - "/models/mmproj-Qwen3.8-27B-Q8_0.gguf"
+      - "--no-mmproj-offload"
+      - "--device"
+      - "CUDA0"
+      - "--fit"
+      - "on"
+      - "--fit-target"
+      - "512"
+      - "--flash-attn"
+      - "on"
+      - "--threads"
+      - "16"
+      - "--threads-batch"
+      - "16"
+      - "--batch-size"
+      - "1024"
+      - "--ubatch-size"
+      - "64"
+      - "--ctx-size"
+      - "32768"
+      - "--cache-type-k"
+      - "q4_0"
+      - "--cache-type-v"
+      - "q4_0"
+      - "--spec-type"
+      - "draft-mtp"
+      - "--spec-draft-n-max"
+      - "2"
+      - "--spec-draft-type-k"
+      - "q4_0"
+      - "--spec-draft-type-v"
+      - "q4_0"
+      - "--jinja"
+      - "--reasoning"
+      - "auto"
+      - "--reasoning-budget"
+      - "-1"
+      - "--alias"
+      - "qwen3.8-27b"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
