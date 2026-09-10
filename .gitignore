@@ -1,1 +1,9 @@
+# Local environment files may contain credentials. Keep the documented template tracked.
 .env
+.env.*
+!.env.example
+
+# Editor and operating-system metadata.
+.DS_Store
+.idea/
+.vscode/

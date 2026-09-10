@@ -1,71 +1,69 @@
 ---
-services:
-  quantize:
-    build:
-      context: .
-      dockerfile: Containerfile
-      args:
-        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
-    image: localhost/qwen3.8-server:latest
-    container_name: qwen3.8-quantizer
-    profiles: ["quantize"]
-    env_file:
-      - .env
-    volumes:
-      - ${MODELS_PATH}:/models:z
-      - ./build_models.sh:/app/build_models.sh:ro,z
-    devices:
-      - nvidia.com/gpu=all
-    security_opt:
-      - label=disable
-    entrypoint: ["bash", "/app/build_models.sh"]
+volumes:
+  open-webui-data:
 
+x-qwen-base: &qwen-base
+  build:
+    context: .
+    dockerfile: Containerfile
+    args:
+      CUDA_ARCH: ${NVIDIA_COMPUTE_CAP:-120}
+  image: localhost/qwen3.8-server:latest
+  restart: unless-stopped
+  ports:
+    - "${LLM_PORT:-8080}:8080"
+  volumes:
+    - ${MODELS_PATH}:/models
+  devices:
+    - nvidia.com/gpu=all
+  security_opt:
+    - label=disable
+  healthcheck:
+    test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+    interval: 30s
+    timeout: 5s
+    retries: 5
+    start_period: 120s
+  networks:
+    qwen-net:
+      aliases:
+        - llm-backend
+
+services:
   qwen3.8-q3-xxs:
-    build:
-      context: .
-      dockerfile: Containerfile
-      args:
-        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
-    image: localhost/qwen3.8-server:latest
+    <<: *qwen-base
     container_name: qwen3.8-q3-xxs
     profiles: ["q3-xxs"]
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    volumes:
-      - ${MODELS_PATH}:/models:z
-    devices:
-      - nvidia.com/gpu=all
-    security_opt:
-      - label=disable
     command:
       - "--model"
-      - "/models/Qwen3.8-27B-UD-IQ3_XXS.gguf"
+      - "/models/${IQ3_XXS_FILE}"
       - "--mmproj"
-      - "/models/mmproj-Qwen3.8-27B-Q8_0.gguf"
+      - "/models/${MMPROJ_FILE}"
       - "--no-mmproj-offload"
       - "--device"
       - "CUDA0"
       - "--fit"
       - "on"
       - "--fit-target"
-      - "512"
+      - "1024"
       - "--flash-attn"
       - "on"
       - "--threads"
       - "16"
       - "--threads-batch"
       - "16"
+      - "--parallel"
+      - "1"
       - "--batch-size"
-      - "1024"
+      - "2048"
       - "--ubatch-size"
-      - "64"
+      - "512"
       - "--ctx-size"
-      - "32768"
+      - "65536"
       - "--cache-type-k"
-      - "q4_0"
+      - "q8_0"
       - "--cache-type-v"
-      - "q4_0"
+      - "q8_0"
       - "--spec-type"
       - "draft-mtp"
       - "--spec-draft-n-max"
@@ -75,10 +73,14 @@ services:
       - "--spec-draft-type-v"
       - "q4_0"
       - "--jinja"
-      - "--reasoning"
+      - "--reasoning-format"
       - "auto"
+      - "--reasoning-effort"
+      - "medium"
       - "--reasoning-budget"
-      - "-1"
+      - "8192"
+      - "--image-min-tokens"
+      - "1024"
       - "--alias"
       - "qwen3.8-27b"
       - "--host"
@@ -87,28 +89,14 @@ services:
       - "8080"
 
   qwen3.8-q3-l:
-    build:
-      context: .
-      dockerfile: Containerfile
-      args:
-        CUDA_ARCH: ${NVIDIA_COMPUTE_CAP}
-    image: localhost/qwen3.8-server:latest
+    <<: *qwen-base
     container_name: qwen3.8-q3-l
     profiles: ["q3-l"]
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
-    volumes:
-      - ${MODELS_PATH}:/models:z
-    devices:
-      - nvidia.com/gpu=all
-    security_opt:
-      - label=disable
     command:
       - "--model"
-      - "/models/Qwen3.8-27B-Q3_K_L.gguf"
+      - "/models/${Q3_K_L_FILE}"
       - "--mmproj"
-      - "/models/mmproj-Qwen3.8-27B-Q8_0.gguf"
+      - "/models/${MMPROJ_FILE}"
       - "--no-mmproj-offload"
       - "--device"
       - "CUDA0"
@@ -127,7 +115,7 @@ services:
       - "--ubatch-size"
       - "64"
       - "--ctx-size"
-      - "32768"
+      - "16384"
       - "--cache-type-k"
       - "q4_0"
       - "--cache-type-v"
@@ -145,9 +133,53 @@ services:
       - "auto"
       - "--reasoning-budget"
       - "-1"
+      - "--image-min-tokens"
+      - "1024"
       - "--alias"
       - "qwen3.8-27b"
       - "--host"
       - "0.0.0.0"
       - "--port"
       - "8080"
+
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      - "${SEARXNG_PORT:-8081}:8080"
+    volumes:
+      - ./searxng:/etc/searxng:z
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:${SEARXNG_PORT:-8081}/
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env}
+    security_opt:
+      - label=disable
+    networks:
+      - qwen-net
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    ports:
+      - "${WEBUI_PORT:-4400}:8080"
+    volumes:
+      - open-webui-data:/app/backend/data:z
+    networks:
+      - qwen-net
+    environment:
+      - OPENAI_API_BASE_URL=http://llm-backend:8080/v1
+      - OPENAI_API_KEY=sk-dummy
+      - ENABLE_OLLAMA_API=False
+      - ENABLE_RAG_WEB_SEARCH=True
+      - RAG_WEB_SEARCH_ENGINE=searxng
+      - SEARXNG_SEARCH_URL=http://searxng:8080/search?q=<query>
+    depends_on:
+      - searxng
+    security_opt:
+      - label=disable
+
+networks:
+  qwen-net:
+    driver: bridge
